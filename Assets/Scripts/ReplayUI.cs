@@ -20,6 +20,9 @@ namespace ReplaySystem
         [SerializeField] private SceneRecorder recorder;
         [SerializeField] private ScenePlayback playback;
         [SerializeField] private Grid3D grid;
+        [SerializeField] private FreeFlyCamera flyCamera;
+
+        private static readonly string[] EaseNames = { "Linear", "EaseIn", "EaseOut", "EaseInOut" };
 
         private string _loadedFile;
         private string _statusMessage = "";
@@ -31,6 +34,7 @@ namespace ReplaySystem
             if (recorder == null) recorder = FindObjectOfType<SceneRecorder>();
             if (playback == null) playback = FindObjectOfType<ScenePlayback>();
             if (grid == null) grid = FindObjectOfType<Grid3D>();
+            if (flyCamera == null) flyCamera = FindObjectOfType<FreeFlyCamera>();
             RefreshFileList();
         }
 
@@ -46,7 +50,7 @@ namespace ReplaySystem
 
         private void OnGUI()
         {
-            GUILayout.BeginArea(new Rect(10, 10, 320, 420), GUI.skin.box);
+            GUILayout.BeginArea(new Rect(10, 10, 320, 560), GUI.skin.box);
             GUILayout.Label("Replay Controls");
 
             GUILayout.Space(6);
@@ -60,6 +64,9 @@ namespace ReplaySystem
 
             GUILayout.Space(10);
             DrawFileList();
+
+            GUILayout.Space(10);
+            DrawCameraMoveControls();
 
             if (!string.IsNullOrEmpty(_statusMessage))
             {
@@ -175,6 +182,43 @@ namespace ReplaySystem
                 }
             }
             GUILayout.EndScrollView();
+        }
+
+        private void DrawCameraMoveControls()
+        {
+            GUILayout.Label("Camera Move");
+
+            if (flyCamera == null)
+            {
+                GUILayout.Label("No FreeFlyCamera found in scene.");
+                return;
+            }
+
+            // Fully independent of ScenePlayback's timeline - this just
+            // tweens the (already decoupled) fly camera between two
+            // captured poses.
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Set Point A"))
+                flyCamera.SetPointA();
+            if (GUILayout.Button("Set Point B"))
+                flyCamera.SetPointB();
+            GUILayout.EndHorizontal();
+            GUILayout.Label($"A: {(flyCamera.HasPointA ? "set" : "not set")}    B: {(flyCamera.HasPointB ? "set" : "not set")}");
+
+            GUILayout.Label($"Duration: {flyCamera.moveDuration:0.0}s");
+            flyCamera.moveDuration = GUILayout.HorizontalSlider(flyCamera.moveDuration, 0.1f, 30f);
+
+            GUILayout.Label($"Easing: {EaseNames[(int)flyCamera.moveEase]}");
+            int easeIndex = GUILayout.SelectionGrid((int)flyCamera.moveEase, EaseNames, 4);
+            flyCamera.moveEase = (CameraEase)easeIndex;
+
+            GUI.enabled = flyCamera.HasPointA && flyCamera.HasPointB;
+            if (GUILayout.Button(flyCamera.IsMoving ? "Playing..." : "Play Camera Move"))
+                flyCamera.PlayMove();
+            GUI.enabled = true;
+
+            if (flyCamera.IsMoving && GUILayout.Button("Stop"))
+                flyCamera.StopMove();
         }
     }
 }

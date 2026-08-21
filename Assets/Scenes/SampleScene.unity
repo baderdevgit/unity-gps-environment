@@ -472,6 +472,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ReplaySystem.ReplayUI
   recorder: {fileID: 642972129}
   playback: {fileID: 642972130}
+  grid: {fileID: 0}
+  flyCamera: {fileID: 0}
 --- !u!114 &642972129
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -882,7 +884,7 @@ GameObject:
   - component: {fileID: 1354655574}
   m_Layer: 0
   m_Name: ReplayCamera
-  m_TagString: Untagged
+  m_TagString: MainCamera
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -904,6 +906,8 @@ MonoBehaviour:
   lookSensitivity: 0.15
   minMoveSpeed: 0.5
   maxMoveSpeed: 100
+  moveDuration: 2
+  moveEase: 3
 --- !u!114 &1354655575
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1703,7 +1707,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MovementAnimator
   isMovingParameter: IsMoving
-  movementThreshold: 0.05
+  isRunningParameter: IsRunning
+  walkThreshold: 0.05
+  runThreshold: 1
 --- !u!1 &2142785491
 GameObject:
   m_ObjectHideFlags: 0

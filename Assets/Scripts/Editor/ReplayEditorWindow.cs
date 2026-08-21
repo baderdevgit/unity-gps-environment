@@ -13,6 +13,7 @@ public class ReplayEditorWindow : EditorWindow
     private SceneRecorder _recorder;
     private ScenePlayback _playback;
     private Grid3D _grid;
+    private FreeFlyCamera _flyCamera;
     private string _loadedFile;
     private string _statusMessage = "";
     private List<string> _availableFiles = new List<string>();
@@ -48,6 +49,7 @@ public class ReplayEditorWindow : EditorWindow
         if (_recorder == null) _recorder = FindObjectOfType<SceneRecorder>();
         if (_playback == null) _playback = FindObjectOfType<ScenePlayback>();
         if (_grid == null) _grid = FindObjectOfType<Grid3D>();
+        if (_flyCamera == null) _flyCamera = FindObjectOfType<FreeFlyCamera>();
 
         if (!Application.isPlaying)
         {
@@ -62,6 +64,8 @@ public class ReplayEditorWindow : EditorWindow
         DrawGridControls();
         EditorGUILayout.Space(10);
         DrawFileList();
+        EditorGUILayout.Space(10);
+        DrawCameraMoveControls();
 
         if (!string.IsNullOrEmpty(_statusMessage))
         {
@@ -180,6 +184,38 @@ public class ReplayEditorWindow : EditorWindow
             }
         }
         EditorGUILayout.EndScrollView();
+    }
+
+    private void DrawCameraMoveControls()
+    {
+        EditorGUILayout.LabelField("Camera Move", EditorStyles.boldLabel);
+
+        if (_flyCamera == null)
+        {
+            EditorGUILayout.LabelField("No FreeFlyCamera found in scene.");
+            return;
+        }
+
+        // Fully independent of ScenePlayback's timeline - this just tweens
+        // the (already decoupled) fly camera between two captured poses.
+        EditorGUILayout.BeginHorizontal();
+        if (GUILayout.Button("Set Point A"))
+            _flyCamera.SetPointA();
+        if (GUILayout.Button("Set Point B"))
+            _flyCamera.SetPointB();
+        EditorGUILayout.EndHorizontal();
+        EditorGUILayout.LabelField($"A: {(_flyCamera.HasPointA ? "set" : "not set")}    B: {(_flyCamera.HasPointB ? "set" : "not set")}");
+
+        _flyCamera.moveDuration = EditorGUILayout.Slider("Duration (s)", _flyCamera.moveDuration, 0.1f, 30f);
+        _flyCamera.moveEase = (CameraEase)EditorGUILayout.EnumPopup("Easing", _flyCamera.moveEase);
+
+        GUI.enabled = _flyCamera.HasPointA && _flyCamera.HasPointB;
+        if (GUILayout.Button(_flyCamera.IsMoving ? "Playing..." : "Play Camera Move"))
+            _flyCamera.PlayMove();
+        GUI.enabled = true;
+
+        if (_flyCamera.IsMoving && GUILayout.Button("Stop"))
+            _flyCamera.StopMove();
     }
 
     private void RefreshFileList()
