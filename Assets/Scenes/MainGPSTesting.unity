@@ -722,6 +722,7 @@ MonoBehaviour:
   positionInterpolationDelay: 1
   useAltitude: 0
   useHeadingRotation: 1
+  useImuMovement: 0
   rotateSpeed: 10
   gridTransform: {fileID: 81581889}
 --- !u!1 &1221548822
@@ -1049,7 +1050,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 75351ca279d89ee4e991421b4a7d56e8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: '::'
-  serverHost: 127.0.0.1
   serverPort: 5001
 --- !u!4 &1392488540
 Transform:

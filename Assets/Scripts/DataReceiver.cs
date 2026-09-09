@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Concurrent;
-using System.IO;
+using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using UnityEngine;
 
@@ -39,6 +40,11 @@ internal struct MessageEnvelope
 internal struct ImuData
 {
     public double heading;
+    // Gravity-compensated linear acceleration, rotated on the Pi into world
+    // ENU frame (same quaternion used for heading) - east/north components
+    // only, used by GpsPositioner to estimate movement between 1Hz fixes.
+    public double accelEast;
+    public double accelNorth;
     public double timestamp;
 }
 
@@ -54,10 +60,9 @@ internal struct GridSizeData
 // and receives whatever data the server relayed from the Raspberry Pi.
 public class DataReceiver : MonoBehaviour
 {
-    [SerializeField] private string serverHost = "127.0.0.1";
     [SerializeField] private int serverPort = 5001;
 
-    private TcpClient _client;
+    private UdpClient _client;
     private Thread _readThread;
     private volatile bool _running;
     private readonly ConcurrentQueue<string> _incoming = new ConcurrentQueue<string>();
@@ -84,6 +89,11 @@ public class DataReceiver : MonoBehaviour
     // arrives (~10Hz from gps.py's runImuLoop, faster than GPS fixes).
     public event Action<double> OnImuHeadingReceived;
 
+    // Fired alongside OnImuHeadingReceived, from the same {"type":"imu"}
+    // message - world-frame (east, north) acceleration, used to estimate
+    // movement between 1Hz GPS fixes.
+    public event Action<double, double> OnImuAccelerationReceived;
+
     // Fired on the main thread when a {"type":"start-recording"} control
     // message arrives (sent by the mobile web UI's Start Recording button).
     public event Action OnStartRecordingRequested;
@@ -105,30 +115,32 @@ public class DataReceiver : MonoBehaviour
 
     private void ReadLoop()
     {
+        try
+        {
+            _client = new UdpClient(serverPort);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"Failed to bind UDP port {serverPort}: {e.Message}");
+            return;
+        }
+
+        var anyEndpoint = new IPEndPoint(IPAddress.Any, 0);
         while (_running)
         {
             try
             {
-                _client = new TcpClient();
-                _client.Connect(serverHost, serverPort);
-
-                using (var stream = _client.GetStream())
-                using (var reader = new StreamReader(stream))
-                {
-                    string line;
-                    while (_running && (line = reader.ReadLine()) != null)
-                    {
-                        _incoming.Enqueue(line);
-                    }
-                }
+                byte[] data = _client.Receive(ref anyEndpoint);
+                _incoming.Enqueue(Encoding.UTF8.GetString(data));
             }
             catch (Exception e)
             {
-                Debug.LogWarning($"Server connection lost/unavailable: {e.Message}. Retrying in 2s...");
+                // UdpClient has no "connection" to lose - this only fires on
+                // a real socket error, or Close() being called from
+                // OnDestroy while Receive() is blocked waiting for data.
+                if (_running)
+                    Debug.LogWarning($"UDP receive error: {e.Message}");
             }
-
-            if (_running)
-                Thread.Sleep(2000); // retry connection
         }
     }
 
@@ -185,6 +197,7 @@ public class DataReceiver : MonoBehaviour
                     var imu = JsonUtility.FromJson<ImuData>(line);
                     LogIfStale(imu.timestamp, "imu");
                     OnImuHeadingReceived?.Invoke(imu.heading);
+                    OnImuAccelerationReceived?.Invoke(imu.accelEast, imu.accelNorth);
                     continue;
                 }
                 if (envelope.type == "start-recording")
