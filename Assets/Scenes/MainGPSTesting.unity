@@ -719,10 +719,8 @@ MonoBehaviour:
   useFirstFixAsOrigin: 1
   originLat: 0
   originLon: 0
-  positionInterpolationDelay: 1
   useAltitude: 0
   useHeadingRotation: 1
-  useImuMovement: 0
   rotateSpeed: 10
   gridTransform: {fileID: 81581889}
 --- !u!1 &1221548822
@@ -1708,8 +1706,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MovementAnimator
   isMovingParameter: IsMoving
   isRunningParameter: IsRunning
-  walkThreshold: 0.05
-  runThreshold: 1
+  walkThreshold: 1
+  runThreshold: 2
 --- !u!1 &2142785491
 GameObject:
   m_ObjectHideFlags: 0
