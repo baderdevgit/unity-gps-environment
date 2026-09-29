@@ -14,6 +14,7 @@ public class ReplayEditorWindow : EditorWindow
     private ScenePlayback _playback;
     private Grid3D _grid;
     private FreeFlyCamera _flyCamera;
+    private ColliderOutline _colliderOutline;
     private string _loadedFile;
     private string _statusMessage = "";
     private List<string> _availableFiles = new List<string>();
@@ -50,6 +51,7 @@ public class ReplayEditorWindow : EditorWindow
         if (_playback == null) _playback = FindObjectOfType<ScenePlayback>();
         if (_grid == null) _grid = FindObjectOfType<Grid3D>();
         if (_flyCamera == null) _flyCamera = FindObjectOfType<FreeFlyCamera>();
+        if (_colliderOutline == null) _colliderOutline = FindObjectOfType<ColliderOutline>();
 
         if (!Application.isPlaying)
         {
@@ -157,6 +159,29 @@ public class ReplayEditorWindow : EditorWindow
         int newCells = EditorGUILayout.IntSlider("Grid Cells", _grid.columns, 1, 60);
         if (newCells != _grid.columns)
             _grid.SetCellCount(newCells);
+
+        float newWidth = EditorGUILayout.Slider("Line Width", _grid.lineWidth, 0.005f, 0.2f);
+        if (!Mathf.Approximately(newWidth, _grid.lineWidth))
+            _grid.SetLineWidth(newWidth);
+
+        // Unlike cell count, the grid's rotation IS recorded and replayed, so
+        // this is an offset applied on top rather than a direct set - otherwise
+        // playback would overwrite it every frame.
+        EditorGUILayout.BeginHorizontal();
+        _grid.rotationOffsetDegrees = EditorGUILayout.Slider("Grid Angle", _grid.rotationOffsetDegrees, -180f, 180f);
+        if (GUILayout.Button("Reset", GUILayout.Width(60)))
+            _grid.rotationOffsetDegrees = 0f;
+        EditorGUILayout.EndHorizontal();
+
+        if (_colliderOutline == null)
+        {
+            EditorGUILayout.LabelField("Hitboxes", "No ColliderOutline in scene");
+            return;
+        }
+
+        bool showHitboxes = EditorGUILayout.Toggle("Show Hitboxes", _colliderOutline.Visible);
+        if (showHitboxes != _colliderOutline.Visible)
+            _colliderOutline.Visible = showHitboxes;
     }
 
     private void DrawFileList()

@@ -21,6 +21,7 @@ namespace ReplaySystem
         [SerializeField] private ScenePlayback playback;
         [SerializeField] private Grid3D grid;
         [SerializeField] private FreeFlyCamera flyCamera;
+        [SerializeField] private ColliderOutline colliderOutline;
 
         private static readonly string[] EaseNames = { "Linear", "EaseIn", "EaseOut", "EaseInOut" };
 
@@ -35,6 +36,7 @@ namespace ReplaySystem
             if (playback == null) playback = FindObjectOfType<ScenePlayback>();
             if (grid == null) grid = FindObjectOfType<Grid3D>();
             if (flyCamera == null) flyCamera = FindObjectOfType<FreeFlyCamera>();
+            if (colliderOutline == null) colliderOutline = FindObjectOfType<ColliderOutline>();
             RefreshFileList();
         }
 
@@ -155,6 +157,34 @@ namespace ReplaySystem
             int newCells = Mathf.RoundToInt(GUILayout.HorizontalSlider(grid.columns, 1, 60));
             if (newCells != grid.columns)
                 grid.SetCellCount(newCells);
+
+            // Unlike cell count, the grid's rotation IS recorded and replayed,
+            // so this is an offset on top rather than a direct set - otherwise
+            // playback would overwrite it every frame.
+            GUILayout.Label($"Line Width: {grid.lineWidth:0.000}");
+            float newWidth = GUILayout.HorizontalSlider(grid.lineWidth, 0.005f, 0.2f);
+            if (!Mathf.Approximately(newWidth, grid.lineWidth))
+                grid.SetLineWidth(newWidth);
+
+            GUILayout.Label($"Grid Angle: {grid.rotationOffsetDegrees:0}°");
+            grid.rotationOffsetDegrees = GUILayout.HorizontalSlider(grid.rotationOffsetDegrees, -180f, 180f);
+            if (GUILayout.Button("Reset Angle"))
+                grid.rotationOffsetDegrees = 0f;
+
+            DrawHitboxToggle();
+        }
+
+        private void DrawHitboxToggle()
+        {
+            if (colliderOutline == null)
+            {
+                GUILayout.Label("No ColliderOutline in scene.");
+                return;
+            }
+
+            bool show = GUILayout.Toggle(colliderOutline.Visible, " Show Hitboxes");
+            if (show != colliderOutline.Visible)
+                colliderOutline.Visible = show;
         }
 
         private void DrawFileList()

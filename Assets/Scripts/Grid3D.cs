@@ -10,6 +10,32 @@ public class Grid3D : MonoBehaviour
     public float lineWidth = 0.02f;
     public Material lineMaterial;
 
+    [Tooltip("Extra rotation about Y, applied on top of whatever set this " +
+             "object's rotation - the reset heading when live, or the recording " +
+             "during playback. Lets the grid be turned while reviewing footage " +
+             "without fighting playback for control of the transform.")]
+    public float rotationOffsetDegrees;
+
+    // Applied in LateUpdate so it lands after ScenePlayback (which rewrites
+    // rotation every frame from the recording) and after GpsPositioner's reset.
+    // _appliedRotation is remembered so the offset composes with the source's
+    // rotation instead of compounding on itself each frame - when nothing else
+    // is writing, the rotation we left behind is recognised and reused as the
+    // base rather than treated as new input.
+    private Quaternion _sourceRotation;
+    private Quaternion _appliedRotation;
+    private bool _hasApplied;
+
+    private void LateUpdate()
+    {
+        if (!_hasApplied || transform.rotation != _appliedRotation)
+            _sourceRotation = transform.rotation;
+
+        _appliedRotation = Quaternion.Euler(0f, rotationOffsetDegrees, 0f) * _sourceRotation;
+        transform.rotation = _appliedRotation;
+        _hasApplied = true;
+    }
+
     void Awake()
     {
         if (receiver == null)
@@ -46,6 +72,15 @@ public class Grid3D : MonoBehaviour
     {
         columns = rows = Mathf.Max(1, cells);
         Generate();
+    }
+
+    // Unlike cell count, width doesn't need the grid rebuilding - LineRenderer
+    // widths are settable in place, so this just retunes the existing lines.
+    public void SetLineWidth(float width)
+    {
+        lineWidth = Mathf.Max(0.001f, width);
+        foreach (var lr in GetComponentsInChildren<LineRenderer>())
+            lr.startWidth = lr.endWidth = lineWidth;
     }
 
     private void Generate()

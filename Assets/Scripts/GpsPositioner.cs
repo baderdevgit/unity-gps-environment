@@ -37,8 +37,8 @@ public class GpsPositioner : MonoBehaviour
 
     private bool _originSet;
     private double _originAlt;
-    private float _headingDeg;             // compass heading, 0 = true North - drives the object's own facing directly, never reframed
-    private float _worldRotationOffsetDeg; // set at reset time from _headingDeg; used only to reframe POSITION, not facing
+    private float _headingDeg;             // compass heading, 0 = true North, straight off the IMU
+    private float _worldRotationOffsetDeg; // heading captured at reset; reframes BOTH position and facing
 
     private void Awake()
     {
@@ -82,12 +82,14 @@ public class GpsPositioner : MonoBehaviour
     // immediately back to (0,0,0) rather than gliding there.
     //
     // Also captures whatever direction the player was actually facing
-    // (real-world compass heading) at this exact moment as the new "forward"
-    // for POSITION only - HandleFix below rotates future position offsets
-    // into this frame. The player's own facing rotation is left alone: it's
-    // an absolute world-space quantity (0=North) that's already correct
-    // regardless of any reset, so it must not be touched here. gridTransform
-    // (if assigned) is rotated to match so the visual floor/grid lines up.
+    // (real-world compass heading) at this exact moment as the new "forward".
+    // Both position (HandleFix) and facing (Update) are rotated into that
+    // frame - they MUST use the same one. Reframing position while leaving
+    // facing absolute put them in frames differing by the reset heading, so
+    // the avatar faced the right way only when you happened to zero while
+    // pointing north, and was exactly backwards if you zeroed facing south.
+    // gridTransform (if assigned) rotates the opposite way, so the ground
+    // stays put in the real world while the player's frame turns.
     private void HandleReset()
     {
         Debug.Log("GpsPositioner: reset received, re-anchoring origin and rotation.");
@@ -95,7 +97,6 @@ public class GpsPositioner : MonoBehaviour
         _worldRotationOffsetDeg = _headingDeg;
 
         transform.position = new Vector3(0, transform.position.y, 0);
-
         if (gridTransform != null)
             gridTransform.rotation = Quaternion.Euler(0, _worldRotationOffsetDeg, 0);
     }
@@ -132,8 +133,7 @@ public class GpsPositioner : MonoBehaviour
         // was set as "forward" at the last reset.
         Vector3 rotated = Quaternion.Euler(0, -_worldRotationOffsetDeg, 0) * new Vector3(xAbs, y, zAbs);
 
-        // Set directly - no buffering/interpolation. Each fix snaps the
-        // object straight to its computed position the instant it arrives.
+        // Set directly the instant a fix arrives - lowest possible latency.
         transform.position = rotated;
 
         if (useHeadingRotation)
@@ -144,7 +144,8 @@ public class GpsPositioner : MonoBehaviour
     {
         if (useHeadingRotation)
         {
-            Quaternion targetRotation = Quaternion.Euler(0, _headingDeg, 0);
+            // Same reset frame HandleFix puts position in - see HandleReset.
+            Quaternion targetRotation = Quaternion.Euler(0, _headingDeg - _worldRotationOffsetDeg, 0);
             transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, rotateSpeed * Time.deltaTime);
         }
     }
