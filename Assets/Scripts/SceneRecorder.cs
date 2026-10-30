@@ -211,6 +211,12 @@ namespace ReplaySystem
         // reason: they're static relative to the grid, so they already move/
         // rotate correctly as children of the tracked Grid3D transform - no
         // need to record dozens of line Transforms individually every frame.
+        //
+        // MazeGenerator's walls are excluded on the same grounds, and it
+        // matters more there: a maze is tens of static wall objects, each of
+        // which would otherwise cost a line of JSON every single tick. The
+        // MazeGenerator transform itself is still recorded, so moving the whole
+        // maze is captured.
         private bool ShouldSkip(Transform t)
         {
             return t.GetComponent<FreeFlyCamera>() != null
@@ -218,7 +224,8 @@ namespace ReplaySystem
                 || t.GetComponent<ScenePlayback>() != null
                 || t.GetComponent<ReplayUI>() != null
                 || t.GetComponent<Animator>() != null
-                || (t.parent != null && t.parent.GetComponent<Grid3D>() != null);
+                || (t.parent != null && t.parent.GetComponent<Grid3D>() != null)
+                || (t.parent != null && t.parent.GetComponent<MazeGenerator>() != null);
         }
 
         // Sibling index is included so that multiple instances sharing the same
