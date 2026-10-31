@@ -85,6 +85,12 @@ public class DataReceiver : MonoBehaviour
     // (sent by the mobile web UI's Clear Markers button).
     public event Action OnClearMarkersRequested;
 
+    /// <summary>Raised when the web UI's "Spawn Wall" button is pressed.</summary>
+    public event Action OnSpawnWallRequested;
+
+    /// <summary>Raised when the web UI's "Clear Walls" button is pressed.</summary>
+    public event Action OnClearWallsRequested;
+
     // Fired on the main thread when a {"type":"imu"} heading-only message
     // arrives (~10Hz from gps.py's runImuLoop, faster than GPS fixes).
     public event Action<double> OnImuHeadingReceived;
@@ -190,6 +196,18 @@ public class DataReceiver : MonoBehaviour
                 {
                     Debug.Log("DataReceiver: clear markers message received from server.");
                     OnClearMarkersRequested?.Invoke();
+                    continue;
+                }
+                if (envelope.type == "spawn-wall")
+                {
+                    Debug.Log("DataReceiver: spawn wall message received from server.");
+                    OnSpawnWallRequested?.Invoke();
+                    continue;
+                }
+                if (envelope.type == "clear-walls")
+                {
+                    Debug.Log("DataReceiver: clear walls message received from server.");
+                    OnClearWallsRequested?.Invoke();
                     continue;
                 }
                 if (envelope.type == "imu")

@@ -152,7 +152,7 @@ MonoBehaviour:
   columns: 5
   rows: 5
   cellSize: 1.5
-  lineWidth: 0.02
+  lineWidth: 0.01
   lineMaterial: {fileID: 2100000, guid: 3a8dd6cb6dc9c894ab4c50c47b20be1c, type: 2}
   rotationOffsetDegrees: 0
 --- !u!4 &81581889
@@ -759,6 +759,7 @@ MonoBehaviour:
   spawnDistance: 10
   spawnHeightOffset: 10
   speed: 25
+  hitEffectPrefab: {fileID: 0}
 --- !u!4 &1165253894
 Transform:
   m_ObjectHideFlags: 0
@@ -1133,8 +1134,9 @@ MonoBehaviour:
   authToken: baddytoki
   captureWidth: 480
   captureHeight: 270
-  intervalSeconds: 0.1
+  targetFps: 15
   jpegQuality: 85
+  flipVertically: 0
 --- !u!114 &1392488542
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1312,6 +1314,7 @@ MonoBehaviour:
   lineColor: {r: 0.4764151, g: 1, b: 0.47641513, a: 1}
   collisionColor: {r: 1, g: 0, b: 0, a: 1}
   collisionCheckInterval: 0.05
+  collisionHoldSeconds: 0.15
   lineWidth: 0.02
   lineMaterial: {fileID: 0}
   circleSegments: 24

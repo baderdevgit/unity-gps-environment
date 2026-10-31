@@ -114,14 +114,23 @@ namespace ReplaySystem
             }
 
             var currentPaths = BuildCurrentPathMap();
-            int missing = 0;
+            var looseCurrent = BuildLooseMap(currentPaths.Keys, currentPaths);
+            var looseRecorded = CountLooseKeys(_entities);
+            int missing = 0, looseMatched = 0;
             foreach (var kvp in _entities)
             {
                 kvp.Value.updates.Sort((a, b) => a.timestamp.CompareTo(b.timestamp));
                 if (kvp.Value.everSpawned)
                     continue; // dynamic - instantiated on demand in ApplyAt, not found now
 
-                if (currentPaths.TryGetValue(kvp.Key, out var t))
+                bool found = currentPaths.TryGetValue(kvp.Key, out var t);
+                if (!found && TryLooseMatch(kvp.Key, looseCurrent, looseRecorded, out t))
+                {
+                    found = true;
+                    looseMatched++;
+                }
+
+                if (found)
                 {
                     kvp.Value.existingTransform = t;
                     var positioner = t.GetComponent<GpsPositioner>();
@@ -135,6 +144,9 @@ namespace ReplaySystem
             if (missing > 0)
                 Debug.LogWarning($"[ScenePlayback] {missing} recorded object(s) present for the whole original " +
                                   "recording were not found in the current scene - they'll be skipped.");
+            if (looseMatched > 0)
+                Debug.Log($"[ScenePlayback] {looseMatched} object(s) matched by name after the scene hierarchy " +
+                          "was reordered since this recording was made.");
 
             IsPlayingBack = true;
 
@@ -159,6 +171,52 @@ namespace ReplaySystem
             map[SceneRecorder.GetPath(t)] = t;
             for (int i = 0; i < t.childCount; i++)
                 CollectRecursive(t.GetChild(i), map);
+        }
+
+        // Fallback for recordings made before the hierarchy was rearranged.
+        // Paths carry each object's sibling index ("Marker#5"), so moving or
+        // removing one root object shifts the index of everything after it and
+        // the exact path stops matching. Stripping the indices and matching on
+        // names alone recovers those objects - but only where the name-path is
+        // unique on BOTH sides, so it can never bind a track to the wrong
+        // object or drive one object from two tracks.
+        private static readonly System.Text.RegularExpressions.Regex SiblingIndex =
+            new System.Text.RegularExpressions.Regex(@"#\d+(?=/|$)");
+
+        private static string StripIndices(string path) => SiblingIndex.Replace(path, "");
+
+        // Loose path -> transform, or null where two current objects collide.
+        private static Dictionary<string, Transform> BuildLooseMap(
+            IEnumerable<string> paths, Dictionary<string, Transform> exact)
+        {
+            var loose = new Dictionary<string, Transform>();
+            foreach (var path in paths)
+            {
+                string key = StripIndices(path);
+                loose[key] = loose.ContainsKey(key) ? null : exact[path];
+            }
+            return loose;
+        }
+
+        private static Dictionary<string, int> CountLooseKeys(Dictionary<string, TrackedEntity> entities)
+        {
+            var counts = new Dictionary<string, int>();
+            foreach (var kvp in entities)
+            {
+                if (kvp.Value.everSpawned) continue;
+                string key = StripIndices(kvp.Key);
+                counts[key] = counts.TryGetValue(key, out int n) ? n + 1 : 1;
+            }
+            return counts;
+        }
+
+        private static bool TryLooseMatch(string recordedPath, Dictionary<string, Transform> looseCurrent,
+                                          Dictionary<string, int> looseRecorded, out Transform match)
+        {
+            string key = StripIndices(recordedPath);
+            match = null;
+            return looseRecorded.TryGetValue(key, out int recordedCount) && recordedCount == 1
+                && looseCurrent.TryGetValue(key, out match) && match != null;
         }
 
         public void Play() => isPlaying = true;
