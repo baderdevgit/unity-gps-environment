@@ -54,8 +54,20 @@ public class MazeEditorWindow : EditorWindow
         }
         EditorGUILayout.EndHorizontal();
 
-        _maze.centerOnOrigin = EditorGUILayout.Toggle("Centre On Origin", _maze.centerOnOrigin);
-        _maze.openEntranceAndExit = EditorGUILayout.Toggle("Entrance + Exit", _maze.openEntranceAndExit);
+        _maze.startAtCharacter = EditorGUILayout.Toggle("Start At Character", _maze.startAtCharacter);
+        if (_maze.startAtCharacter)
+        {
+            EditorGUI.indentLevel++;
+            _maze.character = (Transform)EditorGUILayout.ObjectField(
+                "Character", _maze.character, typeof(Transform), true);
+            _maze.snapToGridLines = EditorGUILayout.Toggle("Snap To Grid Lines", _maze.snapToGridLines);
+            EditorGUI.indentLevel--;
+        }
+        else
+        {
+            _maze.centerOnOrigin = EditorGUILayout.Toggle("Centre On Origin", _maze.centerOnOrigin);
+        }
+        _maze.openExit = EditorGUILayout.Toggle("Open Exit", _maze.openExit);
         _maze.generateOnStart = EditorGUILayout.Toggle("Generate On Start", _maze.generateOnStart);
         _maze.wallMaterial = (Material)EditorGUILayout.ObjectField(
             "Wall Material", _maze.wallMaterial, typeof(Material), false);
@@ -79,6 +91,9 @@ public class MazeEditorWindow : EditorWindow
         EditorGUILayout.LabelField("Walls", _maze.WallCount > 0
             ? $"{_maze.WallCount} merged wall objects"
             : "none built yet");
+        if (_maze.WallCount > 0 && _maze.openExit)
+            EditorGUILayout.LabelField("Exit", $"cell {_maze.ExitCell.x},{_maze.ExitCell.y} - " +
+                                               $"{_maze.ExitDistance} cells' walk from the start");
 
         float span = _maze.cellSize;
         EditorGUILayout.LabelField("Footprint",

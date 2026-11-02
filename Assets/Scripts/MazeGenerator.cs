@@ -2,7 +2,9 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // Builds a perfect maze (exactly one route between any two cells) out of box
-// colliders, using a recursive-backtracker carve.
+// colliders, using a recursive-backtracker carve. By default it's built
+// around the character: they stand in the centre cell, the carve starts
+// there, and the only way out is one gap at the furthest edge cell.
 //
 // Walls are parented to this object and built in LOCAL space, so the whole
 // maze can be moved or turned as one and everything follows - the same
@@ -30,13 +32,29 @@ public class MazeGenerator : MonoBehaviour
     [Tooltip("Same seed always gives the same maze. Change it for a new layout.")]
     public int seed = 0;
 
+    [Tooltip("Who the maze is built around. Left empty, the GpsPositioner " +
+             "object is used.")]
+    public Transform character;
+
+    [Tooltip("Build the maze around the character, with the character standing " +
+             "in its centre cell and the carve starting from there. Off, or with " +
+             "no character found, the maze sits on this object as before.")]
+    public bool startAtCharacter = true;
+
+    [Tooltip("When starting at the character, snap the walls to whole cells from " +
+             "this object's origin (Grid3D's lines, when the cell sizes match) " +
+             "instead of centring the start cell on the character. Off by " +
+             "default: a zeroed character stands exactly on a grid line, so " +
+             "snapping puts a wall corner straight through them.")]
+    public bool snapToGridLines = false;
+
     [Tooltip("Centre the maze on this object instead of growing out of one " +
-             "corner. On, because a zeroed GPS track starts at the origin and " +
-             "a centred maze is the one the recorded path actually runs through.")]
+             "corner. Only used when not starting at the character.")]
     public bool centerOnOrigin = true;
 
-    [Tooltip("Open the outer wall at the bottom-left and top-right cells.")]
-    public bool openEntranceAndExit = true;
+    [Tooltip("Open a single gap in the outer wall, at the edge cell furthest " +
+             "from the start by walking distance.")]
+    public bool openExit = true;
 
     [Tooltip("Build on Start as well. Off by default - a maze generated in the " +
              "editor is saved with the scene, and would otherwise be rebuilt " +
@@ -74,20 +92,61 @@ public class MazeGenerator : MonoBehaviour
         Fill(hWall, true);
         Fill(vWall, true);
 
-        Carve(hWall, vWall);
-
-        if (openEntranceAndExit)
+        if (character == null)
         {
-            hWall[0, 0] = false;
-            hWall[width - 1, height] = false;
+            var positioner = FindObjectOfType<GpsPositioner>();
+            if (positioner != null)
+                character = positioner.transform;
         }
 
-        BuildWalls(hWall, vWall);
+        Vector2Int start;
+        Vector3 origin;
+        if (startAtCharacter && character != null)
+        {
+            start = new Vector2Int(width / 2, height / 2);
+            origin = OriginAround(character.position, start);
+        }
+        else
+        {
+            start = Vector2Int.zero;
+            origin = centerOnOrigin
+                ? new Vector3(-width * cellSize * 0.5f, 0f, -height * cellSize * 0.5f)
+                : Vector3.zero;
+        }
+
+        Carve(hWall, vWall, start);
+
+        if (openExit)
+            OpenExit(hWall, vWall, start);
+
+        BuildWalls(hWall, vWall, origin);
+    }
+
+    // Local-space corner of cell (0,0) that puts the character inside the
+    // start cell. Only X/Z follow the character: the walls stay standing on
+    // this object's floor height rather than riding GPS altitude.
+    private Vector3 OriginAround(Vector3 worldPos, Vector2Int start)
+    {
+        Vector3 local = transform.InverseTransformPoint(worldPos);
+
+        float cornerX, cornerZ;
+        if (snapToGridLines)
+        {
+            cornerX = Mathf.Floor(local.x / cellSize) * cellSize;
+            cornerZ = Mathf.Floor(local.z / cellSize) * cellSize;
+        }
+        else
+        {
+            cornerX = local.x - cellSize * 0.5f;
+            cornerZ = local.z - cellSize * 0.5f;
+        }
+
+        return new Vector3(cornerX - start.x * cellSize, 0f, cornerZ - start.y * cellSize);
     }
 
     // Iterative rather than recursive: a 60x60 maze is 3600 cells deep in the
     // worst case, which is enough to be unkind to the stack.
-    private void Carve(bool[,] hWall, bool[,] vWall)
+    private void Carve(bool[,] hWall, bool[,] vWall, Vector2Int start)
     {
         // System.Random, not UnityEngine.Random, so a seed here is reproducible
         // and doesn't disturb global random state the rest of the game uses.
@@ -96,8 +155,8 @@ public class MazeGenerator : MonoBehaviour
         var stack = new Stack<Vector2Int>();
         var candidates = new List<Vector2Int>(4);
 
-        visited[0, 0] = true;
-        stack.Push(new Vector2Int(0, 0));
+        visited[start.x, start.y] = true;
+        stack.Push(start);
 
         while (stack.Count > 0)
         {
@@ -129,16 +188,69 @@ public class MazeGenerator : MonoBehaviour
         }
     }
 
+    // The exit goes on the edge cell with the longest walk from the start, so
+    // the way out is the hardest place to reach rather than whichever edge
+    // happens to be nearest. The maze is perfect - exactly one route to every
+    // cell - so a plain breadth-first walk gives true path lengths.
+    private void OpenExit(bool[,] hWall, bool[,] vWall, Vector2Int start)
+    {
+        var dist = new int[width, height];
+        Fill(dist, -1);
+        var queue = new Queue<Vector2Int>();
+        dist[start.x, start.y] = 0;
+        queue.Enqueue(start);
+
+        Vector2Int exit = start;
+        int best = -1;
+
+        while (queue.Count > 0)
+        {
+            Vector2Int c = queue.Dequeue();
+            int d = dist[c.x, c.y];
+
+            bool onEdge = c.x == 0 || c.y == 0 || c.x == width - 1 || c.y == height - 1;
+            if (onEdge && d > best)
+            {
+                best = d;
+                exit = c;
+            }
+
+            // A neighbour is reachable when the wall between them is down.
+            if (c.y + 1 < height && !hWall[c.x, c.y + 1]) Visit(c.x, c.y + 1, d);
+            if (c.y - 1 >= 0 && !hWall[c.x, c.y]) Visit(c.x, c.y - 1, d);
+            if (c.x + 1 < width && !vWall[c.x + 1, c.y]) Visit(c.x + 1, c.y, d);
+            if (c.x - 1 >= 0 && !vWall[c.x, c.y]) Visit(c.x - 1, c.y, d);
+        }
+
+        void Visit(int x, int y, int d)
+        {
+            if (dist[x, y] >= 0) return;
+            dist[x, y] = d + 1;
+            queue.Enqueue(new Vector2Int(x, y));
+        }
+
+        // Knock out whichever outer wall that cell touches.
+        if (exit.y == height - 1) hWall[exit.x, height] = false;
+        else if (exit.y == 0) hWall[exit.x, 0] = false;
+        else if (exit.x == width - 1) vWall[width, exit.y] = false;
+        else vWall[0, exit.y] = false;
+
+        ExitCell = exit;
+        ExitDistance = best;
+    }
+
+    /// <summary>Cell the exit was opened in, from the last Generate.</summary>
+    public Vector2Int ExitCell { get; private set; }
+
+    /// <summary>Cells walked from the start to the exit, from the last Generate.</summary>
+    public int ExitDistance { get; private set; }
+
     // Consecutive walls in a line become ONE long box rather than one box per
     // cell edge. That matters here beyond tidiness: SceneRecorder writes a line
     // of JSON per transform per tick, so a 10x10 maze left unmerged would add
     // ~220 objects to every recorded frame instead of ~40.
-    private void BuildWalls(bool[,] hWall, bool[,] vWall)
+    private void BuildWalls(bool[,] hWall, bool[,] vWall, Vector3 origin)
     {
-        Vector3 origin = centerOnOrigin
-            ? new Vector3(-width * cellSize * 0.5f, 0f, -height * cellSize * 0.5f)
-            : Vector3.zero;
-
         for (int y = 0; y <= height; y++)
         {
             int runStart = -1;
@@ -227,7 +339,7 @@ public class MazeGenerator : MonoBehaviour
         WallCount = 0;
     }
 
-    private static void Fill(bool[,] array, bool value)
+    private static void Fill<T>(T[,] array, T value)
     {
         for (int x = 0; x < array.GetLength(0); x++)
             for (int y = 0; y < array.GetLength(1); y++)
