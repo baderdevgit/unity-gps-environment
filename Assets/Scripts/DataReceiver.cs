@@ -56,6 +56,16 @@ internal struct GridSizeData
     public int cells;
 }
 
+// Sent by the mobile web UI's maze controls. Extend is 0/1 rather than a bool
+// to match how the server writes it. Seed is only set on "generate-maze".
+[Serializable]
+internal struct MazeRequestData
+{
+    public string type;
+    public int seed;
+    public int extend;
+}
+
 // Attach to any GameObject. Connects to the C# server running on the same PC
 // and receives whatever data the server relayed from the Raspberry Pi.
 public class DataReceiver : MonoBehaviour
@@ -90,6 +100,15 @@ public class DataReceiver : MonoBehaviour
 
     /// <summary>Raised when the web UI's "Clear Walls" button is pressed.</summary>
     public event Action OnClearWallsRequested;
+
+    /// <summary>Raised when the web UI's "Generate Maze" button is pressed, with the seed and whether to extend at exits.</summary>
+    public event Action<int, bool> OnGenerateMazeRequested;
+
+    /// <summary>Raised when the web UI's "Clear Maze" button is pressed.</summary>
+    public event Action OnClearMazeRequested;
+
+    /// <summary>Raised when the web UI's "Extend at exit" checkbox changes.</summary>
+    public event Action<bool> OnMazeExtendChanged;
 
     // Fired on the main thread when a {"type":"imu"} heading-only message
     // arrives (~10Hz from gps.py's runImuLoop, faster than GPS fixes).
@@ -208,6 +227,26 @@ public class DataReceiver : MonoBehaviour
                 {
                     Debug.Log("DataReceiver: clear walls message received from server.");
                     OnClearWallsRequested?.Invoke();
+                    continue;
+                }
+                if (envelope.type == "generate-maze")
+                {
+                    var maze = JsonUtility.FromJson<MazeRequestData>(line);
+                    Debug.Log($"DataReceiver: generate maze message received from server (seed {maze.seed}).");
+                    OnGenerateMazeRequested?.Invoke(maze.seed, maze.extend != 0);
+                    continue;
+                }
+                if (envelope.type == "clear-maze")
+                {
+                    Debug.Log("DataReceiver: clear maze message received from server.");
+                    OnClearMazeRequested?.Invoke();
+                    continue;
+                }
+                if (envelope.type == "maze-extend")
+                {
+                    var maze = JsonUtility.FromJson<MazeRequestData>(line);
+                    Debug.Log($"DataReceiver: maze extend message received from server ({maze.extend}).");
+                    OnMazeExtendChanged?.Invoke(maze.extend != 0);
                     continue;
                 }
                 if (envelope.type == "imu")

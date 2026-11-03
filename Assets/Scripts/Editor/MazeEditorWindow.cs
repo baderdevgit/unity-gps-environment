@@ -14,6 +14,10 @@ public class MazeEditorWindow : EditorWindow
         GetWindow<MazeEditorWindow>("Maze Generator");
     }
 
+    // Keeps the seed and section count current while the web page and the
+    // player are changing them, without needing the mouse over this window.
+    private void OnInspectorUpdate() => Repaint();
+
     private void OnGUI()
     {
         if (_maze == null)
@@ -45,6 +49,9 @@ public class MazeEditorWindow : EditorWindow
         EditorGUILayout.Space(6);
         EditorGUILayout.LabelField("Options", EditorStyles.boldLabel);
 
+        _maze.algorithm = (MazeAlgorithm)EditorGUILayout.EnumPopup("Algorithm", _maze.algorithm);
+        EditorGUILayout.LabelField(MazeGenerator.Describe(_maze.algorithm), EditorStyles.wordWrappedMiniLabel);
+
         EditorGUILayout.BeginHorizontal();
         _maze.seed = EditorGUILayout.IntField("Seed", _maze.seed);
         if (GUILayout.Button("Random", GUILayout.Width(70)))
@@ -68,6 +75,7 @@ public class MazeEditorWindow : EditorWindow
             _maze.centerOnOrigin = EditorGUILayout.Toggle("Centre On Origin", _maze.centerOnOrigin);
         }
         _maze.openExit = EditorGUILayout.Toggle("Open Exit", _maze.openExit);
+        _maze.extendOnExit = EditorGUILayout.Toggle("Extend At Exit", _maze.extendOnExit);
         _maze.generateOnStart = EditorGUILayout.Toggle("Generate On Start", _maze.generateOnStart);
         _maze.wallMaterial = (Material)EditorGUILayout.ObjectField(
             "Wall Material", _maze.wallMaterial, typeof(Material), false);
@@ -91,7 +99,9 @@ public class MazeEditorWindow : EditorWindow
         EditorGUILayout.LabelField("Walls", _maze.WallCount > 0
             ? $"{_maze.WallCount} merged wall objects"
             : "none built yet");
-        if (_maze.WallCount > 0 && _maze.openExit)
+        if (_maze.SectionCount > 1)
+            EditorGUILayout.LabelField("Sections", _maze.SectionCount.ToString());
+        if (_maze.WallCount > 0 && (_maze.openExit || _maze.extendOnExit))
             EditorGUILayout.LabelField("Exit", $"cell {_maze.ExitCell.x},{_maze.ExitCell.y} - " +
                                                $"{_maze.ExitDistance} cells' walk from the start");
 

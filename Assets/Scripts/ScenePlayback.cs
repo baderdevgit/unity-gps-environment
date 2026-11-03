@@ -22,6 +22,9 @@ namespace ReplaySystem
     /// spawned/destroyed during the original recording (tagged with
     /// ReplayPrefabSource) are instantiated/destroyed again here as scrubbing
     /// crosses their recorded spawn/despawn moments, in either direction.
+    /// Recorded mazes and walls (ReplayGeometry) are rebuilt the same way, and
+    /// the live ones are hidden meanwhile so a replay shows only what was there
+    /// at that moment.
     /// </summary>
     public class ScenePlayback : MonoBehaviour
     {
@@ -45,6 +48,11 @@ namespace ReplaySystem
         //   }
         public static bool IsPlayingBack { get; private set; }
 
+        // True while the loaded recording has its own mazes/walls, and the live
+        // ones are hidden in their favour. A recording with none leaves the scene
+        // alone, so a maze can still be built around older recordings.
+        public static bool HasRecordedGeometry { get; private set; }
+
         private class TrackedEntity
         {
             public string prefabKey;
@@ -55,7 +63,20 @@ namespace ReplaySystem
             public GameObject spawnedInstance;  // set once instantiated for a dynamic object
         }
 
+        private class GeometryTrack
+        {
+            public string kind;
+            public double spawnTime;
+            public double? despawnTime;
+            public Vector3 position;
+            public Quaternion rotation;
+            public Vector3 scale;
+            public GameObject instance;
+        }
+
         private readonly Dictionary<string, TrackedEntity> _entities = new Dictionary<string, TrackedEntity>();
+        private readonly Dictionary<string, GeometryTrack> _geometry = new Dictionary<string, GeometryTrack>();
+        private readonly List<GameObject> _hiddenLive = new List<GameObject>();
         private double _baseTime;
         private double _duration;
         private double _currentTime;
@@ -71,12 +92,11 @@ namespace ReplaySystem
                 return false;
             }
 
-            var frames = File.ReadLines(filePath)
+            var lines = File.ReadLines(filePath)
                 .Where(l => !string.IsNullOrWhiteSpace(l))
-                .Select(l => JsonUtility.FromJson<ScenePoseFrame>(l))
                 .ToList();
 
-            if (frames.Count == 0)
+            if (lines.Count == 0)
             {
                 Debug.LogWarning("[ScenePlayback] No frames loaded.");
                 return false;
@@ -84,10 +104,36 @@ namespace ReplaySystem
 
             ReleaseAll();
             _entities.Clear();
+            _geometry.Clear();
             double minT = double.MaxValue, maxT = double.MinValue;
 
-            foreach (var f in frames)
+            foreach (var line in lines)
             {
+                var f = JsonUtility.FromJson<ScenePoseFrame>(line);
+
+                if (f.timestamp < minT) minT = f.timestamp;
+                if (f.timestamp > maxT) maxT = f.timestamp;
+
+                if (f.eventType == SceneFrameEventType.GeometrySpawn)
+                {
+                    var g = JsonUtility.FromJson<SceneGeometryFrame>(line);
+                    _geometry[g.path] = new GeometryTrack
+                    {
+                        kind = g.prefabKey,
+                        spawnTime = g.timestamp,
+                        position = g.position,
+                        rotation = g.rotation,
+                        scale = g.scale
+                    };
+                    continue;
+                }
+                if (f.eventType == SceneFrameEventType.GeometryDespawn)
+                {
+                    if (_geometry.TryGetValue(f.path, out var track))
+                        track.despawnTime = f.timestamp;
+                    continue;
+                }
+
                 if (!_entities.TryGetValue(f.path, out var entity))
                 {
                     entity = new TrackedEntity();
@@ -108,9 +154,6 @@ namespace ReplaySystem
                         entity.updates.Add(f);
                         break;
                 }
-
-                if (f.timestamp < minT) minT = f.timestamp;
-                if (f.timestamp > maxT) maxT = f.timestamp;
             }
 
             var currentPaths = BuildCurrentPathMap();
@@ -149,6 +192,8 @@ namespace ReplaySystem
                           "was reordered since this recording was made.");
 
             IsPlayingBack = true;
+            if (_geometry.Count > 0)
+                HideLiveGeometry();
 
             _baseTime = minT;
             _duration = maxT - minT;
@@ -219,6 +264,17 @@ namespace ReplaySystem
                 && looseCurrent.TryGetValue(key, out match) && match != null;
         }
 
+        private void HideLiveGeometry()
+        {
+            HasRecordedGeometry = true;
+            foreach (var live in ReplayGeometry.All)
+            {
+                if (!live.gameObject.activeSelf) continue;
+                live.gameObject.SetActive(false);
+                _hiddenLive.Add(live.gameObject);
+            }
+        }
+
         public void Play() => isPlaying = true;
         public void Pause() => isPlaying = false;
 
@@ -238,6 +294,7 @@ namespace ReplaySystem
         {
             ReleaseAll();
             _entities.Clear();
+            _geometry.Clear();
             isPlaying = false;
             _currentTime = 0;
             _duration = 0;
@@ -297,6 +354,58 @@ namespace ReplaySystem
 
                 ApplyInterpolatedPose(entity.updates, absoluteT, target);
             }
+
+            foreach (var track in _geometry.Values)
+            {
+                bool shouldExist = absoluteT >= track.spawnTime &&
+                                   (!track.despawnTime.HasValue || absoluteT < track.despawnTime.Value);
+
+                if (shouldExist && track.instance == null)
+                {
+                    track.instance = BuildGeometry(track);
+                }
+                else if (!shouldExist && track.instance != null)
+                {
+                    Destroy(track.instance);
+                    track.instance = null;
+                }
+            }
+        }
+
+        // Materials and any wall prefab come from the live scripts, so they're
+        // whatever is set up now rather than at recording time. Deliberately not
+        // tagged ReplayGeometry - these are the replay, not something to hide.
+        private GameObject BuildGeometry(GeometryTrack track)
+        {
+            GameObject go;
+            var spawner = track.kind == ReplayGeometry.Wall ? FindObjectOfType<WallSpawner>() : null;
+
+            if (spawner != null && spawner.Prefab != null)
+            {
+                go = Instantiate(spawner.Prefab);
+            }
+            else
+            {
+                go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+
+                if (track.kind == ReplayGeometry.MazeExit)
+                {
+                    MazeGenerator.StyleExitPad(go);
+                }
+                else
+                {
+                    var maze = track.kind == ReplayGeometry.MazeWall ? FindObjectOfType<MazeGenerator>() : null;
+                    Material material = maze != null ? maze.wallMaterial
+                                      : spawner != null ? spawner.WallMaterial : null;
+                    if (material != null)
+                        go.GetComponent<MeshRenderer>().sharedMaterial = material;
+                }
+            }
+
+            go.name = "(replay) " + track.kind;
+            go.transform.SetPositionAndRotation(track.position, track.rotation);
+            go.transform.localScale = track.scale;
+            return go;
         }
 
         private void ApplyInterpolatedPose(List<ScenePoseFrame> frames, double absoluteT, Transform target)
@@ -344,6 +453,21 @@ namespace ReplaySystem
                     Destroy(entity.spawnedInstance);
                 entity.spawnedInstance = null;
             }
+
+            foreach (var track in _geometry.Values)
+            {
+                if (track.instance != null)
+                    Destroy(track.instance);
+                track.instance = null;
+            }
+
+            HasRecordedGeometry = false;
+            foreach (var live in _hiddenLive)
+            {
+                if (live != null)
+                    live.SetActive(true);
+            }
+            _hiddenLive.Clear();
         }
 
         private void OnDestroy() => ReleaseAll();

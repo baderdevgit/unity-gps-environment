@@ -9,7 +9,7 @@ using Debug = UnityEngine.Debug;
 
 namespace ReplaySystem
 {
-    public enum SceneFrameEventType { Update, Spawn, Despawn }
+    public enum SceneFrameEventType { Update, Spawn, Despawn, GeometrySpawn, GeometryDespawn }
 
     [Serializable]
     public struct ScenePoseFrame
@@ -20,6 +20,22 @@ namespace ReplaySystem
         public string prefabKey;   // only meaningful on Spawn - see ReplayPrefabSource.cs
         public Vector3 position;
         public Quaternion rotation;
+    }
+
+    // A line of its own rather than a scale field on ScenePoseFrame: every pose
+    // line in a recording would otherwise carry an unused scale. Shares its
+    // leading fields with ScenePoseFrame, which is how ScenePlayback tells them
+    // apart. prefabKey holds the ReplayGeometry kind.
+    [Serializable]
+    public struct SceneGeometryFrame
+    {
+        public double timestamp;
+        public string path;
+        public SceneFrameEventType eventType;
+        public string prefabKey;
+        public Vector3 position;
+        public Quaternion rotation;
+        public Vector3 scale;
     }
 
     /// <summary>
@@ -45,6 +61,8 @@ namespace ReplaySystem
         private double _sessionStartTime;
         private float _recordTimer;
         private HashSet<string> _previousPaths = new HashSet<string>();
+        private readonly Dictionary<ReplayGeometry, string> _recordedGeometry = new Dictionary<ReplayGeometry, string>();
+        private int _nextGeometryId;
         public bool IsRecording { get; private set; }
         public string CurrentFilePath { get; private set; }
 
@@ -91,6 +109,8 @@ namespace ReplaySystem
             _sessionStartTime = Time.realtimeSinceStartupAsDouble;
             _recordTimer = 0f;
             _previousPaths.Clear();
+            _recordedGeometry.Clear();
+            _nextGeometryId = 0;
             IsRecording = true;
 
             Debug.Log($"[SceneRecorder] Recording to {CurrentFilePath}");
@@ -175,7 +195,56 @@ namespace ReplaySystem
 
             _previousPaths = currentPaths;
 
+            RecordGeometry(timestamp);
+
             if (Time.frameCount % 30 == 0) _writer.Flush();
+        }
+
+        // Written once on appearing and once on going, not per tick. Anything
+        // already standing when recording starts counts as appearing on the first
+        // tick, so a maze built beforehand is captured too. Inactive counts as
+        // gone, so the exit pad follows the extend checkbox.
+        private void RecordGeometry(double timestamp)
+        {
+            foreach (var geometry in ReplayGeometry.All)
+            {
+                if (!geometry.gameObject.activeInHierarchy || _recordedGeometry.ContainsKey(geometry))
+                    continue;
+
+                string id = "geometry/" + _nextGeometryId++;
+                _recordedGeometry[geometry] = id;
+
+                var t = geometry.transform;
+                _writer.WriteLine(JsonUtility.ToJson(new SceneGeometryFrame
+                {
+                    timestamp = timestamp,
+                    path = id,
+                    eventType = SceneFrameEventType.GeometrySpawn,
+                    prefabKey = geometry.kind,
+                    position = t.position,
+                    rotation = t.rotation,
+                    scale = t.lossyScale
+                }));
+            }
+
+            List<ReplayGeometry> gone = null;
+            foreach (var kvp in _recordedGeometry)
+            {
+                if (kvp.Key != null && kvp.Key.gameObject.activeInHierarchy)
+                    continue;
+
+                WriteFrame(new ScenePoseFrame
+                {
+                    timestamp = timestamp,
+                    path = kvp.Value,
+                    eventType = SceneFrameEventType.GeometryDespawn
+                });
+                (gone ??= new List<ReplayGeometry>()).Add(kvp.Key);
+            }
+
+            if (gone != null)
+                foreach (var geometry in gone)
+                    _recordedGeometry.Remove(geometry);
         }
 
         private void WriteFrame(ScenePoseFrame frame)
@@ -214,9 +283,8 @@ namespace ReplaySystem
         //
         // MazeGenerator's walls are excluded on the same grounds, and it
         // matters more there: a maze is tens of static wall objects, each of
-        // which would otherwise cost a line of JSON every single tick. The
-        // MazeGenerator transform itself is still recorded, so moving the whole
-        // maze is captured.
+        // which would otherwise cost a line of JSON every single tick. They and
+        // spawned walls carry ReplayGeometry instead - see RecordGeometry.
         private bool ShouldSkip(Transform t)
         {
             return t.GetComponent<FreeFlyCamera>() != null
@@ -224,6 +292,7 @@ namespace ReplaySystem
                 || t.GetComponent<ScenePlayback>() != null
                 || t.GetComponent<ReplayUI>() != null
                 || t.GetComponent<Animator>() != null
+                || t.GetComponent<ReplayGeometry>() != null
                 || (t.parent != null && t.parent.GetComponent<Grid3D>() != null)
                 || (t.parent != null && t.parent.GetComponent<MazeGenerator>() != null);
         }

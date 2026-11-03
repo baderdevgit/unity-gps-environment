@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 // Attach to the GameObject you want to move. Requires a
 // DataReceiver somewhere in the scene.
@@ -32,6 +33,21 @@ public class GpsPositioner : MonoBehaviour
              "lines up with the player's real facing direction instead of " +
              "always being locked to true compass North.")]
     [SerializeField] private Transform gridTransform;
+
+    [Tooltip("Drive this object with the arrow keys while no GPS fixes are " +
+             "arriving, for testing with the helmet offline. Shift to speed up.")]
+    [SerializeField] private bool keyboardWhenOffline = true;
+
+    [Tooltip("Seconds without a fix before GPS counts as offline.")]
+    [SerializeField] private float offlineAfterSeconds = 1f;
+
+    [Tooltip("Metres per second.")]
+    [SerializeField] private float keyboardSpeed = 3f;
+
+    [SerializeField] private float keyboardBoostMultiplier = 2f;
+
+    [Tooltip("Degrees per second for the left and right arrow keys.")]
+    [SerializeField] private float keyboardTurnSpeed = 120f;
 
     private const double MetersPerDegreeLat = 111320.0;
 
@@ -140,8 +156,34 @@ public class GpsPositioner : MonoBehaviour
             _headingDeg = (float)fix.heading;
     }
 
+    // Only while fixes have stopped, since HandleFix would overwrite the position
+    // on the next one anyway. Reaching this through _headingDeg rather than
+    // setting the rotation means the turn runs through the same smoothing and
+    // reset frame as the IMU, so "in front of the player" keeps working.
+    private void DriveWithKeyboard()
+    {
+        var keyboard = Keyboard.current;
+        bool offline = _lastFixProcessedAt < 0f || Time.time - _lastFixProcessedAt > offlineAfterSeconds;
+
+        if (!keyboardWhenOffline || keyboard == null || !offline)
+            return;
+
+        float turn = (keyboard.rightArrowKey.isPressed ? 1f : 0f) - (keyboard.leftArrowKey.isPressed ? 1f : 0f);
+        float advance = (keyboard.upArrowKey.isPressed ? 1f : 0f) - (keyboard.downArrowKey.isPressed ? 1f : 0f);
+
+        _headingDeg += turn * keyboardTurnSpeed * Time.deltaTime;
+
+        // Along the heading rather than transform.forward, which lags behind it
+        // while the turn smooths in, so the path would curve after letting go.
+        Vector3 facing = Quaternion.Euler(0, _headingDeg - _worldRotationOffsetDeg, 0) * Vector3.forward;
+        float speed = keyboardSpeed * (keyboard.leftShiftKey.isPressed ? keyboardBoostMultiplier : 1f);
+        transform.position += facing * advance * speed * Time.deltaTime;
+    }
+
     private void Update()
     {
+        DriveWithKeyboard();
+
         if (useHeadingRotation)
         {
             // Same reset frame HandleFix puts position in - see HandleReset.

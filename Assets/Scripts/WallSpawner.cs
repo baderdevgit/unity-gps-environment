@@ -34,7 +34,20 @@ public class WallSpawner : MonoBehaviour
     [Tooltip("Left empty, generated walls keep the default cube material.")]
     [SerializeField] private Material wallMaterial;
 
+    public GameObject Prefab => prefab;
+    public Material WallMaterial => wallMaterial;
+
     private readonly List<GameObject> _walls = new List<GameObject>();
+
+    // Keeps the web page's Spawn Wall button working in a scene that was never
+    // given (or never saved with) a WallSpawner. Added at runtime, and last in
+    // the root list, so older recordings' sibling-indexed paths still match.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void EnsureInScene()
+    {
+        if (FindObjectOfType<DataReceiver>() != null && FindObjectOfType<WallSpawner>() == null)
+            new GameObject("WallSpawner").AddComponent<WallSpawner>();
+    }
 
     private void Awake()
     {
@@ -105,6 +118,7 @@ public class WallSpawner : MonoBehaviour
                 wall.GetComponent<MeshRenderer>().sharedMaterial = wallMaterial;
         }
 
+        wall.AddComponent<ReplaySystem.ReplayGeometry>().kind = ReplaySystem.ReplayGeometry.Wall;
         _walls.Add(wall);
     }
 
