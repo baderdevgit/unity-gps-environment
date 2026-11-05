@@ -99,6 +99,20 @@ public class ColliderOutline : MonoBehaviour
             outline.FlagHit(hitCollider);
     }
 
+    /// <summary>True while any outlined collider is touching something.</summary>
+    public static bool AnyColliding
+    {
+        get
+        {
+            foreach (var outline in _instances)
+            {
+                if (outline._colliding.Count > 0)
+                    return true;
+            }
+            return false;
+        }
+    }
+
     private void FlagHit(Collider hitCollider)
     {
         if (hitCollider == null || !_byCollider.TryGetValue(hitCollider, out var group))
@@ -276,9 +290,11 @@ public class ColliderOutline : MonoBehaviour
             group.Add(lr);
     }
 
+    // Keeps running with the outlines hidden: what's colliding now matters beyond
+    // the drawing, since RelayCollisionSender switches real hardware from it.
     private void Update()
     {
-        if (!visible || _byCollider.Count == 0)
+        if (_byCollider.Count == 0)
             return;
 
         if (Time.time < _nextCollisionCheck)
