@@ -169,6 +169,11 @@ public class DataReceiver : MonoBehaviour
         }
     }
 
+    // Handles a control message as though the server had sent it, on the next
+    // Update. Lets the Replay Controls window share the web UI's exact code path,
+    // and work with the server off.
+    public void SendLocal(string json) => _incoming.Enqueue(json);
+
     private float _lastQueueLogTime;
 
     private void Update()

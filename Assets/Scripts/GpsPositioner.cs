@@ -27,11 +27,8 @@ public class GpsPositioner : MonoBehaviour
     [Tooltip("How quickly the GameObject turns to face the new heading.")]
     [SerializeField] private float rotateSpeed = 10f;
 
-    [Tooltip("Optional. On reset, this Transform's rotation is set to whichever " +
-             "way the player was actually facing (real-world heading) at that " +
-             "moment - e.g. a floor/grid object - so the scene's 'forward' " +
-             "lines up with the player's real facing direction instead of " +
-             "always being locked to true compass North.")]
+    [Tooltip("Optional floor/grid object. On reset it's squared up with the " +
+             "player, so whichever way they were facing runs along its lines.")]
     [SerializeField] private Transform gridTransform;
 
     [Tooltip("Drive this object with the arrow keys while no GPS fixes are " +
@@ -104,8 +101,10 @@ public class GpsPositioner : MonoBehaviour
     // facing absolute put them in frames differing by the reset heading, so
     // the avatar faced the right way only when you happened to zero while
     // pointing north, and was exactly backwards if you zeroed facing south.
-    // gridTransform (if assigned) rotates the opposite way, so the ground
-    // stays put in the real world while the player's frame turns.
+    //
+    // That frame's forward is always the scene's own +Z, so gridTransform (if
+    // assigned) goes back to no rotation. Turning it to the reset heading as
+    // well would leave it crooked by that heading.
     private void HandleReset()
     {
         Debug.Log("GpsPositioner: reset received, re-anchoring origin and rotation.");
@@ -114,7 +113,11 @@ public class GpsPositioner : MonoBehaviour
 
         transform.position = new Vector3(0, transform.position.y, 0);
         if (gridTransform != null)
-            gridTransform.rotation = Quaternion.Euler(0, _worldRotationOffsetDeg, 0);
+        {
+            gridTransform.rotation = Quaternion.identity;
+            if (gridTransform.TryGetComponent(out Grid3D grid))
+                grid.ClearRotationOffset();
+        }
     }
 
     private float _lastFixProcessedAt = -1f;

@@ -10,8 +10,11 @@ public class Grid3D : MonoBehaviour
     public float lineWidth = 0.02f;
     public Material lineMaterial;
 
+    [Tooltip("Whether the grid lines are drawn. Toggled live from the replay controls.")]
+    [SerializeField] private bool visible = true;
+
     [Tooltip("Extra rotation about Y, applied on top of whatever set this " +
-             "object's rotation - the reset heading when live, or the recording " +
+             "object's rotation - a reset when live, or the recording " +
              "during playback. Lets the grid be turned while reviewing footage " +
              "without fighting playback for control of the transform.")]
     public float rotationOffsetDegrees;
@@ -25,6 +28,27 @@ public class Grid3D : MonoBehaviour
     private Quaternion _sourceRotation;
     private Quaternion _appliedRotation;
     private bool _hasApplied;
+
+    // Switches the lines rather than this object, so the grid's rotation keeps
+    // updating and being recorded while it's hidden.
+    public bool Visible
+    {
+        get => visible;
+        set
+        {
+            visible = value;
+            foreach (var lr in GetComponentsInChildren<LineRenderer>())
+                lr.enabled = visible;
+        }
+    }
+
+    // Drops the manual angle and takes the transform's current rotation as the
+    // new base, even if it happens to match what was last applied.
+    public void ClearRotationOffset()
+    {
+        rotationOffsetDegrees = 0f;
+        _hasApplied = false;
+    }
 
     private void LateUpdate()
     {
@@ -121,6 +145,7 @@ public class Grid3D : MonoBehaviour
         GameObject lineObj = new GameObject("GridLine");
         lineObj.transform.SetParent(transform, false); // false = reset local transform to identity
         LineRenderer lr = lineObj.AddComponent<LineRenderer>();
+        lr.enabled = visible; // lines rebuilt while hidden stay hidden
         lr.material = lineMaterial;
         lr.startColor = lr.endColor = Color.black;
         lr.startWidth = lr.endWidth = lineWidth;

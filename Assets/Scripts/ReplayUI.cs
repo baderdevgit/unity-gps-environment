@@ -150,6 +150,10 @@ namespace ReplaySystem
                 return;
             }
 
+            bool showGrid = GUILayout.Toggle(grid.Visible, " Show Grid");
+            if (showGrid != grid.Visible)
+                grid.Visible = showGrid;
+
             // Independent of playback - grid size is never recorded/replayed
             // (only the grid's own position/rotation is), so this is safe to
             // change at any time, including mid-scrub.
