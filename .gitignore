@@ -160,3 +160,6 @@ x86/
 # Built Visual Studio Code Extensions
 *.vsix
 Assets/Recordings
+
+# Unity Recorder output, too large for GitHub
+/Recordings/
